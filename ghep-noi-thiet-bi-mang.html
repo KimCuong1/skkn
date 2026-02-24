@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Game Ghép Nối Thiết Bị Mạng</title>
+
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<style>
+body{
+font-family:Segoe UI;
+margin:0;
+background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);
+color:white;text-align:center;
+}
+
+.container{padding:15px}
+
+.box{
+padding:10px;
+margin:8px;
+border-radius:10px;
+background:#1e293b;
+cursor:grab;
+}
+
+.drop{
+border:2px dashed #aaa;
+min-height:50px;
+}
+
+.correct{background:#16a34a!important}
+.wrong{background:#dc2626!important}
+
+.flex{
+display:flex;
+flex-wrap:wrap;
+justify-content:center;
+}
+
+.panel{
+background:#111827;
+padding:10px;
+margin:10px;
+border-radius:10px;
+}
+
+button{
+padding:10px 15px;
+border:none;
+border-radius:8px;
+background:#2563eb;
+color:white;
+cursor:pointer;
+margin:5px;
+}
+
+.progress{
+height:15px;
+background:#333;
+border-radius:10px;
+overflow:hidden;
+}
+
+.bar{
+height:100%;
+background:#22c55e;
+width:0%;
+}
+
+.rank{
+text-align:left;
+max-width:400px;
+margin:auto;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+<h2><i class="fa-solid fa-network-wired"></i> Ghép Nối Thiết Bị Mạng</h2>
+
+<div id="login">
+<input id="playerName" placeholder="Nhập tên học sinh">
+<br><br>
+<button onclick="startStudent()">Student Mode</button>
+<button onclick="startTeacher()">Teacher Mode</button>
+</div>
+
+<div id="game" hidden>
+
+<div class="panel">
+Level: <span id="level">1</span> |
+Điểm: <span id="score">0</span> |
+Time: <span id="time">60</span>
+</div>
+
+<div class="progress"><div class="bar" id="bar"></div></div>
+
+<div class="flex">
+<div id="devices"></div>
+<div id="functions"></div>
+</div>
+
+<button onclick="resetGame()">Reset</button>
+<button onclick="fullscreen()">Fullscreen</button>
+
+</div>
+
+<div id="teacher" hidden>
+<h3>LIVE SCORE</h3>
+<div class="rank" id="ranking"></div>
+<button onclick="exportExcel()">Xuất Excel</button>
+</div>
+
+</div>
+
+<script>
+
+/* ================= DATA ================= */
+
+const levels=[
+[
+{d:"Router",f:"Định tuyến mạng"},
+{d:"Switch",f:"Kết nối LAN"},
+{d:"Modem",f:"Chuyển đổi tín hiệu"},
+{d:"Access Point",f:"Phát Wifi"},
+{d:"Firewall",f:"Bảo mật mạng"}
+],
+[
+{d:"Server",f:"Cung cấp dịch vụ"},
+{d:"Client",f:"Yêu cầu dịch vụ"},
+{d:"Hub",f:"Kết nối đơn giản"},
+{d:"NIC",f:"Kết nối máy vào mạng"},
+{d:"Repeater",f:"Khuếch đại tín hiệu"}
+]
+];
+
+let level=0,score=0,time=60;
+let player="";
+let timer;
+
+/* ===== LIVE CHANNEL ===== */
+const channel=new BroadcastChannel("networkGame");
+
+/* ===== SOUND ===== */
+function sound(freq){
+let ctx=new AudioContext();
+let o=ctx.createOscillator();
+o.frequency.value=freq;
+o.connect(ctx.destination);
+o.start();
+setTimeout(()=>o.stop(),150);
+}
+
+/* ===== START ===== */
+function startStudent(){
+player=document.getElementById("playerName").value;
+if(!player)return alert("Nhập tên!");
+document.getElementById("login").hidden=true;
+document.getElementById("game").hidden=false;
+loadLevel();
+}
+
+function startTeacher(){
+document.getElementById("login").hidden=true;
+document.getElementById("teacher").hidden=false;
+}
+
+/* ===== LEVEL LOAD ===== */
+function shuffle(a){return a.sort(()=>Math.random()-0.5)}
+
+function loadLevel(){
+
+clearInterval(timer);
+time=60;
+document.getElementById("level").innerText=level+1;
+
+let data=shuffle([...levels[level%levels.length]]);
+
+let dev=document.getElementById("devices");
+let fun=document.getElementById("functions");
+
+dev.innerHTML="";
+fun.innerHTML="";
+
+shuffle(data).forEach(x=>{
+let d=document.createElement("div");
+d.className="box";
+d.draggable=true;
+d.innerHTML=`<i class="fa-solid fa-microchip"></i> ${x.d}`;
+d.dataset.match=x.f;
+
+d.ondragstart=e=>e.dataTransfer.setData("text",x.f);
+
+dev.appendChild(d);
+});
+
+shuffle(data).forEach(x=>{
+let f=document.createElement("div");
+f.className="box drop";
+f.innerText=x.f;
+
+f.ondragover=e=>e.preventDefault();
+
+f.ondrop=e=>{
+let val=e.dataTransfer.getData("text");
+
+if(val===x.f){
+f.classList.add("correct");
+score+=10;
+sound(700);
+updateProgress();
+}else{
+f.classList.add("wrong");
+score-=5;
+sound(200);
+}
+updateScore();
+};
+
+fun.appendChild(f);
+});
+
+startTimer();
+}
+
+/* ===== TIMER ===== */
+
+function startTimer(){
+timer=setInterval(()=>{
+time--;
+document.getElementById("time").innerText=time;
+if(time<=0){
+level++;
+loadLevel();
+}
+},1000);
+}
+
+/* ===== SCORE ===== */
+function updateScore(){
+document.getElementById("score").innerText=score;
+
+localStorage.setItem(player,score);
+
+channel.postMessage({
+name:player,
+score:score
+});
+}
+
+/* ===== PROGRESS ===== */
+function updateProgress(){
+let total=document.querySelectorAll(".drop").length;
+let done=document.querySelectorAll(".correct").length;
+document.getElementById("bar").style.width=
+(done/total*100)+"%";
+
+if(done===total){
+level++;
+setTimeout(loadLevel,1000);
+}
+}
+
+/* ===== RESET ===== */
+function resetGame(){
+score=0;
+level=0;
+loadLevel();
+}
+
+/* ===== FULLSCREEN ===== */
+function fullscreen(){
+document.documentElement.requestFullscreen();
+}
+
+/* ===== TEACHER LIVE ===== */
+let scores={};
+
+channel.onmessage=e=>{
+scores[e.data.name]=e.data.score;
+renderRanking();
+};
+
+function renderRanking(){
+let html="";
+Object.entries(scores)
+.sort((a,b)=>b[1]-a[1])
+.forEach(x=>{
+html+=`<div>${x[0]} : ${x[1]}</div>`;
+});
+document.getElementById("ranking").innerHTML=html;
+}
+
+/* ===== EXPORT EXCEL ===== */
+function exportExcel(){
+
+let data=[["Tên","Điểm"]];
+for(let k in scores)
+data.push([k,scores[k]]);
+
+let ws=XLSX.utils.aoa_to_sheet(data);
+let wb=XLSX.utils.book_new();
+XLSX.utils.book_append_sheet(wb,ws,"Score");
+
+XLSX.writeFile(wb,"KetQuaGame.xlsx");
+}
+
+</script>
+</body>
+</html>
